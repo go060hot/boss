@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>캐릭터 보스 계산기</title>
+<style>
+body { font-family:sans-serif; margin:0; display:flex; height:100vh; }
+.panel { padding:10px; overflow-y:auto; }
+.left { width:25%; border-right:1px solid #ccc; }
+.center { width:50%; border-right:1px solid #ccc; }
+.right { width:25%; }
+
+/* 캐릭터 리스트 */
+.char-item { padding:5px; margin-bottom:1px; border:1px solid #aaa; cursor:grab; }
+.char-item.selected { background:#d0f0ff; }
+
+/* 첫 번째 줄 */
+.char-first-line { display:flex; align-items:center; justify-content:space-between; }
+.char-name { font-weight:bold; width:103px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.char-sum { min-width:100px; margin-left:20px; text-align:right; flex-shrink:0; }
+.char-delete { cursor:pointer; color:red; margin-left:10px; flex-shrink:0; }
+
+/* 두 번째 줄 */
+.char-second-line { display:flex; gap:5px; margin-top:5px; }
+.char-second-line input { width:60px; }
+
+/* 보스 리스트 */
+.boss-item { display:grid; grid-template-columns:120px repeat(5,80px); align-items:center; margin-bottom:5px; }
+.boss-difficulty span { cursor:pointer; padding:2px 5px; border-radius:3px; color:white; font-size:0.85em; }
+.boss-difficulty span.EASY { background:#828282; box-shadow: inset 0 0 0 0.5px #646464; }
+.boss-difficulty span.NORMAL { background:#37c3c3; box-shadow: inset 0 0 0 0.5px #37b7b7; }
+.boss-difficulty span.HARD { background:#ff69b4; box-shadow: inset 0 0 0 0.5px #ff32b1; }
+.boss-difficulty span.CHAOS { background:#3c3c3c; color:yellow; box-shadow: inset 0 0 0 0.5px yellow; }
+.boss-difficulty span.EXTREME { background:black; color:red; box-shadow: inset 0 0 0 0.5px red; }
+.boss-difficulty span.selected { font-weight:bold; box-shadow: inset 0 0 0 3px gold; }
+</style>
+</head>
+<body>
+
+<div class="panel left">
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+    <input id="charNameInput" placeholder="캐릭터 이름 입력">
+    <div id="totalSum" style="font-weight:bold; white-space:nowrap;">합계: 0 억</div>
+  </div>
+  <div id="charList"></div>
+  <button id="logoutBtn">로그아웃</button>
+</div>
+
+<div class="panel center">
+  <div id="bossList">캐릭터를 선택해주세요</div>
+</div>
+
+<div class="panel right">
+  <textarea id="noteArea" placeholder="" style="width:90%; height:90%; resize:none; font-size:14px; padding:10px; box-sizing:border-box;"></textarea>
+</div>
+
+<script>
+// ✅ 로그인 체크
+if (localStorage.getItem("auth") !== "true") {
+  alert("접속 권한이 없습니다.");
+  window.location.href = "index.html";
+}
+
+// 로그아웃
+document.getElementById('logoutBtn').addEventListener('click',()=>{
+  localStorage.removeItem('auth');
+  window.location.href='index.html';
+});
+
+// 캐릭터 데이터
+let selectedCharacters = JSON.parse(localStorage.getItem('characters') || '[]');
+
+const charList = document.getElementById('charList');
+const bossList = document.getElementById('bossList');
+const totalSum = document.getElementById('totalSum');
+
+const bossData = [
+  { name:"시그너스", difficulties:["EASY","NORMAL"], basePrice:{EASY:0.0455,NORMAL:0.075} },
+  { name:"힐라", difficulties:["HARD"], basePrice:{HARD:0.0575} },
+  { name:"핑크빈", difficulties:["CHAOS"], basePrice:{CHAOS:0.0658} },
+  { name:"자쿰", difficulties:["CHAOS"], basePrice:{CHAOS:0.0808} },
+  { name:"블러디퀸", difficulties:["CHAOS"], basePrice:{CHAOS:0.0814} },
+  { name:"스우", difficulties:["NORMAL","HARD","EXTREME"], basePrice:{NORMAL:0.176,HARD:0.542,EXTREME:6.04} },
+  { name:"데미안", difficulties:["NORMAL","HARD"], basePrice:{NORMAL:0.184,HARD:0.515} },
+  { name:"칼로스", difficulties:["EASY","NORMAL","CHAOS","EXTREME"], basePrice:{EASY:3.11,NORMAL:5.61,CHAOS:13.4,EXTREME:43.2} },
+];
+
+// 캐릭터 추가
+document.getElementById('charNameInput').addEventListener('keydown',(e)=>{
+  if(e.key==='Enter' && e.target.value.trim()!==''){
+    const charName = e.target.value.trim();
+    selectedCharacters.push({ name:charName, level:'', job:'', notes:['','',''], selected:false, bosses:[] });
+    e.target.value='';
+    saveAndRender();
+  }
+});
+
+// 캐릭터 리스트 렌더링
+function renderCharList(){
+  charList.innerHTML='';
+  selectedCharacters.forEach((char,index)=>{
+    const div=document.createElement('div'); div.className='char-item'; if(char.selected) div.classList.add('selected');
+    div.draggable=true;
+
+    div.addEventListener('click',(e)=>{
+      if(e.target.tagName==='INPUT') return;
+      selectedCharacters.forEach(c=>c.selected=false);
+      char.selected=!char.selected;
+      saveAndRender();
+    });
+
+    // 첫 줄
+    const firstLine=document.createElement('div'); firstLine.className='char-first-line';
+    const nameDiv=document.createElement('div'); nameDiv.className='char-name'; nameDiv.innerText=char.name;
+    const sum=char.bosses.reduce((a,b)=>a+b.basePrice,0); 
+    const sumDiv=document.createElement('div'); sumDiv.className='char-sum'; sumDiv.innerText=`${sum.toFixed(2)} 억`;
+    const del=document.createElement('span'); del.className='char-delete'; del.innerText='x';
+    del.addEventListener('click',()=>{ selectedCharacters.splice(index,1); saveAndRender(); });
+    firstLine.appendChild(nameDiv); firstLine.appendChild(sumDiv); firstLine.appendChild(del);
+
+    // 둘째 줄
+    const secondLine=document.createElement('div'); secondLine.className='char-second-line';
+    const lvInput=document.createElement('input'); lvInput.placeholder='Lv'; lvInput.value=char.level; lvInput.addEventListener('input',()=>{char.level=lvInput.value; saveCharacters();});
+    const jobInput=document.createElement('input'); jobInput.placeholder='직업'; jobInput.value=char.job; jobInput.addEventListener('input',()=>{char.job=jobInput.value; saveCharacters();});
+    secondLine.appendChild(lvInput); secondLine.appendChild(jobInput);
+    for(let i=0;i<3;i++){
+      const noteInput=document.createElement('input'); noteInput.placeholder=`비고${i+1}`; noteInput.value=char.notes[i];
+      noteInput.addEventListener('input',()=>{ char.notes[i]=noteInput.value; saveCharacters();});
+      secondLine.appendChild(noteInput);
+    }
+
+    div.appendChild(firstLine); div.appendChild(secondLine); charList.appendChild(div);
+  });
+
+  // 총합
+  let total=0; selectedCharacters.forEach(char=>{ total+=char.bosses.reduce((a,b)=>a+b.basePrice,0); });
+  totalSum.innerText=`합계: ${total.toLocaleString()} 억`;
+}
+
+// 보스 리스트 렌더링
+function renderBossPanel(){
+  const selectedChar = selectedCharacters.find(c=>c.selected);
+  if(!selectedChar){ bossList.innerHTML='캐릭터를 선택해주세요'; return; }
+  bossList.innerHTML='';
+  const totalSelected = selectedChar.bosses.length;
+  bossData.forEach(boss=>{
+    const div=document.createElement('div'); div.className='boss-item';
+    const nameDiv=document.createElement('div'); nameDiv.className='boss-name'; nameDiv.innerText=boss.name; div.appendChild(nameDiv);
+    const diffDiv=document.createElement('div'); diffDiv.className='boss-difficulty';
+    const selectedDiff = selectedChar.bosses.find(b=>b.name===boss.name)?.difficulty;
+    boss.difficulties.forEach(diff=>{
+      const span=document.createElement('span'); span.innerText=diff; span.classList.add(diff);
+      if(selectedDiff===diff) span.classList.add('selected');
+      if((selectedDiff && selectedDiff!==diff) || (totalSelected>=12 && !selectedDiff)) { span.style.opacity='0.3'; span.style.pointerEvents='none'; }
+      span.addEventListener('click',()=>{
+        selectedChar.bosses = selectedChar.bosses.filter(b=>b.name!==boss.name);
+        if(selectedChar.bosses.length<12) selectedChar.bosses.push({name:boss.name,difficulty:diff,basePrice:boss.basePrice[diff]});
+        saveAndRender();
+      });
+      diffDiv.appendChild(span);
+    });
+    div.appendChild(diffDiv); bossList.appendChild(div);
+  });
+}
+
+function saveCharacters(){ localStorage.setItem('characters',JSON.stringify(selectedCharacters)); }
+function saveAndRender(){ saveCharacters(); renderCharList(); renderBossPanel(); }
+
+saveAndRender();
+</script>
+
+</body>
+</html>
